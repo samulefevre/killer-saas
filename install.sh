@@ -64,35 +64,30 @@ clean_tooling() {
   done < "$dest/.ks-manifest"
 }
 
-# Claude : copie verbatim (pas de build, pas de Node — chemin quotidien).
-copy_tooling_claude() {
-  local dest="$1" f
-  clean_tooling "$dest"
-  mkdir -p "$dest/commands" "$dest/skills" "$dest/agents"
-  cp -R "$SRC/commands/." "$dest/commands/"
-  cp -R "$SRC/skills/."   "$dest/skills/"
-  cp -R "$SRC/agents/."   "$dest/agents/"
-  : > "$dest/.ks-manifest"
-  for f in "$SRC/commands/"*.md; do echo "commands/$(basename "$f")" >> "$dest/.ks-manifest"; done
-  for f in "$SRC/skills/"*/;     do echo "skills/$(basename "$f")"   >> "$dest/.ks-manifest"; done
-  for f in "$SRC/agents/"*.md;   do echo "agents/$(basename "$f")"   >> "$dest/.ks-manifest"; done
-  echo "$VERSION" > "$dest/.ks-version"
-}
-
-# Codex : transforme via le build Node → .codex/skills.
-copy_tooling_codex() {
-  local dest="$1" stg d
-  command -v node >/dev/null 2>&1 || { echo "✗ Node requis pour la cible codex (build md→skills)." >&2; return 1; }
+# Les deux adaptateurs lisent les profils centraux via le même build Node, sans dépendance npm.
+copy_tooling_generated() {
+  local target="$1" dest="$2" stg kind item
+  command -v node >/dev/null 2>&1 || { echo "✗ Node requis pour générer les profils ($target)." >&2; return 1; }
   stg="$(mktemp -d)"
-  node "$PAYLOAD_ROOT/bin/ks-build.mjs" --target codex --src "$SRC" --out "$stg" >/dev/null
+  if ! node "$PAYLOAD_ROOT/bin/ks-build.mjs" --target "$target" --src "$SRC" --out "$stg" >/dev/null; then
+    rm -rf "$stg"
+    return 1
+  fi
   clean_tooling "$dest"
   mkdir -p "$dest"
   cp -R "$stg/." "$dest/"
   : > "$dest/.ks-manifest"
-  for d in "$stg/skills/"*/; do echo "skills/$(basename "$d")" >> "$dest/.ks-manifest"; done
+  for kind in commands skills agents; do
+    for item in "$stg/$kind/"*; do
+      [ -e "$item" ] && echo "$kind/$(basename "$item")" >> "$dest/.ks-manifest"
+    done
+  done
   echo "$VERSION" > "$dest/.ks-version"
   rm -rf "$stg"
 }
+
+copy_tooling_claude() { copy_tooling_generated claude "$1"; }
+copy_tooling_codex() { copy_tooling_generated codex "$1"; }
 
 # Copie un template seulement s'il est absent ou non modifié localement (baseline : $ORIG).
 sync_templates() {
@@ -255,19 +250,19 @@ case "$MODE" in
     ;;
 
   check)
-    check_drift "./.claude" "$SRC" "Claude (.claude)"
-    # Codex : l'installé est transformé au build, donc incomparable au payload brut.
-    # On régénère la sortie attendue et on compare à ça.
-    if [ -d ./.codex ]; then
-      if command -v node >/dev/null 2>&1 && [ -f "$PAYLOAD_ROOT/bin/ks-build.mjs" ]; then
-        stg="$(mktemp -d)"
-        node "$PAYLOAD_ROOT/bin/ks-build.mjs" --target codex --src "$SRC" --out "$stg" >/dev/null
-        check_drift "./.codex" "$stg" "Codex (.codex)"
-        rm -rf "$stg"
-      else
-        echo "· Codex (.codex) : non vérifiable ici (node ou bin/ks-build.mjs absent)."
+    # Compare chaque cible à sa sortie générée, pas aux sources canoniques.
+    for target in claude codex; do
+      if [ -d "./.$target" ]; then
+        if command -v node >/dev/null 2>&1 && [ -f "$PAYLOAD_ROOT/bin/ks-build.mjs" ]; then
+          stg="$(mktemp -d)"
+          node "$PAYLOAD_ROOT/bin/ks-build.mjs" --target "$target" --src "$SRC" --out "$stg" >/dev/null
+          check_drift "./.$target" "$stg" "$target (.$target)"
+          rm -rf "$stg"
+        else
+          echo "· $target : non vérifiable ici (node ou bin/ks-build.mjs absent)."
+        fi
       fi
-    fi
+    done
     ;;
 
   *)

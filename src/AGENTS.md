@@ -56,14 +56,16 @@ existing test, or a look at the screen.
 checked out → stop and ask; never switch automatically. Another agent owning the directory →
 coordinate or stop; never overlap edits.
 
-## Codex model routing
+## Semantic model routing
 
-On Codex, apply the installed `model-routing` skill and the generated command/agent routing
-instructions at every delegation. This is a method-wide default with automatic risk
-escalation, not a project setting. A prompt never changes the current session model;
-select model and reasoning effort through the host's real delegation parameters or report
-that selection is unavailable. Keep the existing phases, workspace ownership and gates.
-Claude continues to use its own agent frontmatter and invocation semantics.
+Apply the installed `model-routing` skill at every delegation. The shared semantic profiles,
+provider-specific models/efforts, route defaults and variants live only in the method's
+`src/config/model-profiles.json`; installed mappings and native agent defaults are generated.
+Apply automatic risk escalation before resolving a profile. Use real host selection and
+confirm the runtime model/effort; a prompt never switches the current session. A task name
+is not a native-role selector. Configured fallbacks require explicit approval, compatible
+effort and a visible replacement reason; never silently inherit or weaken critical work.
+Keep existing phases, workspace ownership, tool restrictions and human checkpoints.
 
 ## Pipeline (commands)
 

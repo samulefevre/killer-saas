@@ -2,7 +2,6 @@
 name: stories-reviewer
 description: Reviews the story breakdown against the PRD perimeter, fresh context, read-only. Invoked by /ks-stories-review.
 tools: Read, Grep, Glob
-model: inherit
 skills:
   - stories-review
 ---

@@ -45,8 +45,10 @@ To install the Codex skills globally instead:
 
     curl -fsSL https://raw.githubusercontent.com/samulefevre/killer-saas/main/install.sh | bash -s -- --global --target codex
 
-The Codex target requires Node.js and installs the skills in `.codex/skills`
-for a project install or `~/.codex/skills` for a global install.
+Both targets require Node.js (built-in modules only; no npm install). The generator reads
+the central model profiles. Codex installs skills in `.codex/skills` and native roles in
+`.codex/agents` (under `~/.codex/` for a global install). Claude installs generated
+commands and agents under `.claude/`, with the same canonical bodies and tool grants.
 
 Prefer to read before you run? Clone the repo somewhere, then run the script from your project's root:
 
@@ -150,21 +152,61 @@ What it does — and doesn't:
 
 It reads `docs/stories.md`, respects the dependency order, and fans out `/ks-research → … → /ks-review` across independent stories in parallel — while the method's gates still hold: no execution without a validated plan, no ship past an open critical. Use it to go wide once the framing (PRD, stories, architecture, design system) is done; use the individual `/ks-*` commands when you want to drive one story by hand.
 
-### Codex model selection
+### Semantic model profiles
 
-Generated commands and agents load the method-wide `model-routing` skill. Runtime delegates
-select explicit models and reasoning effort: Sol for synthesis/implementation, Terra for
-visual work, Luna for bounded discovery and mechanics, Astra for persistent hard problems.
-Economy, auth/session, DB transactions and cross-language determinism automatically require
-Sol high. Trivial grep/read lookups and adequate existing evidence stay in the phase worker;
-meaningful bounded multi-read discovery uses Luna high when dispatch overhead is justified.
-Ambiguity or cross-module discovery, ambiguous setup framing/settings, CI-failure diagnosis
-and nonmechanical merge decisions use Sol medium (high when risk requires it). Escalation
-preserves user checkpoints, missing-setting stops and red-check merge blocks.
-No per-project table is needed. A session cannot switch itself through a prompt;
-model overrides use fresh host workers, and missing host support is reported. Interface
-`openai.yaml` files do not select models. Claude agent frontmatter stays unchanged.
+Pipeline commands choose `fast`, `balanced`, `deep`, `visual` or `expert`. Their provider
+models, efforts, approved alternatives, variants and route defaults live only in
+[`src/config/model-profiles.json`](src/config/model-profiles.json). The same policy has two
+adapters: native command/agent frontmatter for Claude and explicit runtime selection plus
+optional native TOML defaults for Codex. Worktrees, human validation and ship gates remain.
 
-Reinstall from this fork to receive routing; the installer owns only the generated skills,
-leaving project settings and unrelated Codex files intact. The upstream reference is
-[MikeCodeur/killer-saas](https://github.com/MikeCodeur/killer-saas).
+| Profile | Work |
+| --- | --- |
+| `fast` | Status/help, bootstrap, ship mechanics, bounded discovery and scoped chores |
+| `balanced` | PRD, stories, synthesis, plan and ordinary implementation |
+| `deep` | Architecture, reviews, auth/security, transactions and determinism |
+| `visual` | Design and design system |
+| `expert` | Persistent hard problems after a serious failed attempt |
+
+`coordination` is a variant of `balanced`; `escalated` is the second `expert` attempt.
+Their provider-specific effort values also live in the JSON. The approved Claude rollout
+now uses lightweight/balanced/strong family aliases instead of inherited reviewer models.
+A current model choice is not a guarantee about future availability, quality or cost.
+
+To change a model, edit its profile's provider entry in that one source file, then run
+`install.sh update --target all` from each project's root (or reinstall the global tooling).
+Do not edit generated files or rewrite skills. Both adapters regenerate native defaults and
+install a mapping copy beside `skills/model-routing/SKILL.md`. Configuration files belonging
+to the user are preserved. Old sessions do not acquire new model settings retroactively.
+
+Resolve and check a profile from the target workspace:
+
+    node .codex/skills/model-routing/scripts/resolve-profile.mjs deep
+    node .codex/skills/model-routing/scripts/resolve-profile.mjs expert --variant escalated
+    node .claude/skills/model-routing/scripts/resolve-profile.mjs balanced --target claude
+
+For a global install, use the matching path under `~/.codex/` or `~/.claude/`.
+The Codex helper queries that CLI's `model/list` without inference; it does not certify a
+different desktop/cloud host. The Claude helper only resolves configuration and explicitly
+reports availability unverified. Require actual host model/effort confirmation before work.
+A prompt never changes the session model, and `openai.yaml` is interface metadata.
+
+Fallback lists are empty by default. Alternatives must be evaluated for that profile,
+explicitly marked `approved: true`, have a `reason`, and preserve the selected effort.
+`--allow-fallback` lets the Codex resolver choose only an approved catalog-compatible
+alternative; it reports the primary failure, replacement and reason. Without that flag,
+it fails closed. Equal effort does not prove equal quality. Never silently weaken a review.
+Claude fallback availability requires host confirmation; this helper cannot detect it.
+
+Codex native `ks-implementer`, `ks-reviewer`, `ks-stories-reviewer` agents are used only when
+a real role selector is exposed and the pinned selection matches. `task_name` is just a
+label. Codex native settings override spawn settings; changed routes or fallback models
+use an unpinned worker with explicit selection and the same role skill.
+
+Verification: `node --test tests/*.test.mjs` (Python 3.11+ parses native TOML).
+`KS_CODEX_LIVE=1 node --test tests/codex-runtime.test.mjs` consumes quota and checks actual
+child model/effort, context isolation and usage using the central profiles.
+Add `KS_CODEX_NATIVE=1` to require native-role selection; unsupported hosts fail that check.
+See [semantic-profile verification](docs/verif/semantic-model-profiles.md) and the earlier
+[native routing evidence](docs/verif/native-codex-routing.md). No representative cost
+savings are claimed. The upstream reference is [MikeCodeur/killer-saas](https://github.com/MikeCodeur/killer-saas).

@@ -189,13 +189,17 @@ Five building blocks:
 
 ### The subagents
 
-- **implementer** (`opus`, `testing-doctrine` + `story-sandbox` preloaded) — implements the plan task by task under `Test budget`. Touches neither the architecture nor the rules, adds nothing out of scope, and records what it ran before committing.
+- **implementer** (`balanced` profile, `testing-doctrine` + `story-sandbox` preloaded) — implements the plan task by task under `Test budget`. Touches neither the architecture nor the rules, adds nothing out of scope, and records what it ran before committing.
 - **reviewer** (`review-antihallu` + `testing-doctrine` + `story-sandbox` preloaded, read-only apart from the restored mutation of the bite proof) — fresh eyes on code it didn't write. Judges, doesn't fix. Ends by naming what it could NOT verify. A single critical = ship refused.
 - **stories-reviewer** (`stories-review` preloaded, read-only, no shell) — reads the breakdown against the PRD perimeter. Reports, never rewrites the stories.
 
 Workspace creation is deliberately **not** a subagent of the method: the method says the work happens in `.worktrees/<id>` on `feature/<id>` and lets the environment's own tooling build it.
 
-Claude model policy: the reviewers use `model: inherit` — the review runs with whatever model your session runs. Nothing silently downgrades, and the method doesn't assume you have a specific tier. The implementer is pinned to `opus`: implementing a full story is the longest, most demanding run of the cycle, and a cheaper tier costs more in round-trips than it saves per token. Change either in `src/agents/*.md`.
+Both providers resolve model and effort through `src/config/model-profiles.json`.
+The implementer defaults to `balanced`, reviewers to `deep`, and substantive risk work
+always escalates to `deep` before execution. Generated Claude frontmatter now pins the
+configured family and effort rather than inheriting the review session. Change mappings
+in the central JSON, not in `src/agents/*.md` or generated files.
 
 ### The skills
 
@@ -271,7 +275,7 @@ The first thing to run in a fresh project is `/ks-setup`: without `AGENTS.local.
 
 ## Multi-tool support (Claude Code / Codex)
 
-One canonical source (`src/`, Claude-shaped, the richest target), one installer, per-tool emission — no forked copies. `./install.sh --target claude|codex|all`, project or global scope, drives a per-tool adapter; the Codex transform runs through a zero-dependency Node build (`bin/ks-build.mjs`). What ports and what degrades:
+One canonical source (`src/`, Claude-shaped, the richest target), one installer, per-tool emission — no forked copies. `./install.sh --target claude|codex|all`, project or global scope, drives a per-tool adapter; both adapters run through a zero-dependency Node build (`bin/ks-build.mjs`). What ports and what degrades:
 
 | Building block | Claude Code | Codex |
 | --- | --- | --- |
@@ -281,7 +285,7 @@ One canonical source (`src/`, Claude-shaped, the richest target), one installer,
 | Commands (`ks-*`) | `.claude/commands/*.md` | emitted as `.codex/skills/*` |
 | File/grep gates (`validated:`, `Ship allowed:`, `Tree:`) | ✅ | ✅ |
 | "No direct coding" via tool permissions | ✅ mechanical | ~ agent sandbox (coarser) |
-| Subagent model routing | canonical frontmatter | explicit host model + reasoning_effort (host support required) |
+| Subagent model routing | generated model/effort frontmatter and supported Agent overrides | explicit host selection; native TOML defaults when role selection is supported |
 | `AskUserQuestion` checkpoints | ✅ structured | prose |
 
 **The honest line:** the file-based gates port to every tool because they are shell-on-markdown, not tool permissions. The permission and isolation guarantees are Claude-mechanical and degrade elsewhere. Rather than pretend otherwise, killer-saas moves enforcement into the **repo**.
@@ -294,36 +298,129 @@ Opt-in git hooks (installed via `core.hooksPath`, reversible with `git config --
 
 So "no code without a validated plan" holds whatever the harness — enforcement lives in the repo, not the tool. There is no push-time hook: `/ks-ship` squash-merges, so a merged story leaves no merge commit to detect client-side. The ship gate belongs server-side — `ks-gate ship-allowed <id>` in CI or branch protection.
 
-### Codex routing contract
+### Semantic profile routing contract
 
-`bin/ks-build.mjs` injects explicit runtime selection instructions into every generated
-command and agent skill. `model-routing` contains the shared task table and automatic risk
-rules; this policy requires no `AGENTS.local.md` changes. Existing delegation points select
-workers directly, without wrapper agents. Inline phases use one routed worker only when
-host-reported current model/effort differs. Model overrides use `fork_turns: "none"` with
-explicit document paths, evidence, authorization and ownership. Missing selection support
-is reported and blocks dependent work; neither prompts nor UI metadata switch a session.
+The only model mapping source is `src/config/model-profiles.json`. It contains five
+semantic profiles, provider-specific `model`/`effort` entries, approved fallback lists,
+phase/role routes and two named variants. No model identifiers belong in skills or the
+builder. Generated native files necessarily contain the selected identifiers.
 
-Defaults: orchestration Sol low; status/bootstrap/ship and scoped chores Luna high;
-PRD/stories/synthesis/plan/flow/ordinary implementation Sol medium; architecture and reviews
-Sol high; visual design Terra medium. Trivial symbol/path grep/read lookups and reuse of
-adequate evidence stay in the phase worker; never dispatch just to lower model tier.
-Meaningful bounded multi-read discovery uses read-only Luna high tasks when isolation or
-material work justifies overhead, returning source references and uncertainties. Cross-module
-contracts, ambiguity, conflicting evidence or expanded scope move discovery to Sol medium.
-Setup/ship mechanics stay Luna high; ambiguous framing/settings, CI-failure diagnosis and
-nonmechanical merge decisions use Sol medium. Risk overrides still win; escalation never
-invents missing settings, replaces user-owned checkpoints or permits a red-check merge.
-Mandatory isolated implementation and fresh review remain unchanged. Economy,
-auth/session, transactional database operations and cross-language determinism move
-substantive work to Sol high automatically, including rollback, concurrency and idempotency.
-Persistent hard
-problems move to Astra medium, then high, with evidence and reasons. No default extra
-review, max/ultra effort, new phases or weakened gates. See `src/skills/model-routing/SKILL.md`
-for exact model IDs and the runtime contract. Claude semantics remain unchanged.
+- `fast`: mechanics and meaningful bounded discovery; trivial lookup/reuse stays inline.
+- `balanced`: framing, planning, synthesis and ordinary implementation; uncertainty in
+  setup/ship decisions and cross-module discovery also uses this profile.
+- `deep`: architecture, reviews and substantive economy/auth/authorization/session,
+  transaction/rollback/concurrency/idempotency or cross-language determinism work.
+- `visual`: visual design and design system; risk decisions go to `deep` first.
+- `expert`: a persistent reproducible hard problem after a serious failed attempt;
+  a still-blocked expert attempt uses the `escalated` variant with new evidence.
 
-The fork installer fetches `samulefevre/killer-saas`, including from curl or cached-installer
-fallbacks. Codex manifests enumerate generated staging skills only: unrelated pre-existing
-skills must never become installer-owned and disappear on a second update. Existing
-manifests produced by older installers may already include such names; inspect them before
-upgrading and remove mistakenly claimed custom entries from the manifest to preserve them.
+The `coordination` variant belongs to `balanced`. Variants change provider-specific effort,
+not the semantic role. Their values are centralized too; the Codex rollout retains its
+prior coordination and two-stage expert efforts. Models are evaluated and updated manually.
+There is no automatic choice of the best newly released model and no extra pipeline phase.
+
+Both targets require Node.js; there are no added npm dependencies. Claude now goes through
+the generator too. Its commands receive native `model` and `effort` frontmatter and its
+agents receive the same fields plus a `model-routing` skill preload. Existing command/agent
+bodies, tool grants, role procedures, worktree ownership, isolated implementation, fresh
+review and human checkpoints are retained. Source agent files no longer embed a model.
+A Claude delegated role returns escalation to its coordinator rather than spawning a nested
+subagent. Native model/effort fields are client capabilities, not prompt-based switching.
+Claude is not guaranteed to honor unsupported effort values or models excluded by provider,
+organization or environment settings; verify its actual selection and stop on mismatch.
+
+Codex command/role skills contain semantic defaults and resolve the installed mapping.
+Existing delegations use explicit `spawn_agent` model/effort and `fork_turns: "none"` with
+workspace, role skill, gate state and verified evidence. Commands that already delegate
+never get a wrapper agent. An inline phase uses one routed worker only if the host-reported
+model/effort differs, with a routed-phase marker to prevent recursion. A session cannot
+switch itself through a prompt; `agents/openai.yaml` only supplies interface metadata.
+
+The builder also emits `agents/ks-{implementer,reviewer,stories-reviewer}.toml` with defaults
+resolved from the same JSON, canonical role bodies and procedure loads. Use native roles
+only with a real exposed role selector and confirmation of role/model/effort. `task_name`
+is only a label. Codex native settings take precedence over spawn parameters, so overrides
+and fallback models use an unpinned explicitly selected worker with the same role skill.
+Native files alone provide neither a new sandbox nor proof of context isolation.
+
+### Change a model without rewriting skills
+
+1. Edit the relevant provider entry in `src/config/model-profiles.json`, after evaluating
+   the model and its effort support for that profile. Change no skill or builder constants.
+2. From a project's root, run the fork's `install.sh update --target all`. For global
+   tooling, run `install.sh --global --target all`. A source checkout can preview output with
+   `node bin/ks-build.mjs --target codex --src src --out /tmp/ks-preview` (or target `claude`).
+3. From the actual target workspace, run the installed resolver for the required profile:
+
+       node .codex/skills/model-routing/scripts/resolve-profile.mjs deep
+       node .codex/skills/model-routing/scripts/resolve-profile.mjs expert --variant escalated
+       node .claude/skills/model-routing/scripts/resolve-profile.mjs balanced --target claude
+
+4. Validate a fresh delegation on that host. Updating generated files does not switch
+   already-running sessions or retroactively change existing agents.
+
+Mapping copies live at `<target>/skills/model-routing/model-profiles.json`, in project
+`.codex`/`.claude` or global `~/.codex`/`~/.claude`. They are generated and installer-owned.
+The installer stages and validates before replacing a target's tooling; malformed profiles
+leave that target's existing install intact. Both manifests enumerate staging output only,
+including native agents and the mapping inside the owned skill. They do not claim personal
+skills, agents or configuration files. Locally modified templates and `AGENTS.local.md`
+keep their existing protection. `--check` compares both targets to regenerated output.
+An older manifest may already have claimed personal names: remove those entries before
+upgrading if needed; the new installer cannot infer which old ownership records were wrong.
+
+### Compatibility and fallback
+
+The Codex resolver queries the local CLI's paginated `model/list` and checks the exact
+model ID and supported effort before use. It performs no inference and cannot certify a
+different desktop/cloud host. Catalog presence does not prove inference access. If the
+executing host has no queryable catalog, report availability unverified and require one
+explicit supported selection plus host confirmation, or stop. No public API catalog,
+model self-report or guessed detection is a substitute.
+
+The Claude resolver does not have a catalog capability: it returns the configured selection
+with availability unverified. Confirm through the actual client; no Claude runtime tests
+are claimed when Claude is unavailable. Supported native frontmatter and per-invocation
+parameters still depend on client version. Environment, organization and hook overrides
+must not be mistaken for the requested selection.
+
+`fallbacks` is empty by default. To configure an alternative, add an object to the relevant
+profile/target list with an evaluated model ID, `approved: true`, and a nonempty evaluation
+`reason`. This approval applies to that profile's quality requirements, including critical
+reviews. Omit its optional `effort` to follow the primary and selected variant. If provided,
+it must exactly preserve their effort. Equal effort is not evidence of equivalent quality.
+
+The Codex resolver fails closed unless invoked with `--allow-fallback`. It then considers
+only those approved alternatives, in configured order, and rejects incompatible catalog
+entries. Output includes the original selection/error, the replacement and the reason;
+report them before dependent work. It never substitutes a catalog neighbor or a different
+profile. The Claude helper cannot choose a validated fallback without a Claude catalog;
+select and confirm it through supported host capabilities or stop. Inference failure does
+not authorize an unconfigured retry. No prompt changes a running model.
+
+### Verification and limits
+
+Offline: `node --test tests/*.test.mjs` (Node.js and Python 3.11+ for TOML parsing).
+Tests exercise both adapters, canonical bodies/tool grants, central mapping changes,
+configured fallback approval/effort/availability, project/global install updates and
+personal-file preservation. No package installation is needed.
+
+Live: `KS_CODEX_LIVE=1 node --test tests/codex-runtime.test.mjs` consumes quota, validates
+the configured primaries/variants and checks actual child model/effort and absence of a
+parent-only marker in persisted rollout evidence. Child discovery uses persisted relations
+because streamed events may be absent. Add `KS_CODEX_NATIVE=1` to require native-role
+metadata instead of explicit selection. A same-name generic worker is not proof of a native
+role. Missing evidence fails the test, not a simulated success or silent substitution.
+
+The live fixture is a synthetic missing-input review, not a production cost benchmark.
+To measure phases, compare repeated identical tasks with/without optional dispatch, sum
+coordinator plus every child, record model/effort, input/cached/output usage, latency and
+completion quality, and preserve mandatory isolation/review in both variants. No financial
+savings follow without representative measurements and applicable pricing.
+
+Evidence: [semantic profiles](docs/verif/semantic-model-profiles.md),
+[earlier native routing](docs/verif/native-codex-routing.md).
+References: [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents),
+[Codex app-server](https://learn.chatgpt.com/docs/app-server),
+[Claude subagents](https://code.claude.com/docs/en/sub-agents),
+[Claude command/skill model and effort fields](https://code.claude.com/docs/en/skills).

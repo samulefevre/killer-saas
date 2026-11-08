@@ -2,7 +2,6 @@
 name: implementer
 description: Implements a planned story in an isolated context. Invoked by /ks-execute.
 tools: Read, Write, Edit, Bash, Grep, Glob
-model: opus
 skills:
   - testing-doctrine
   - story-sandbox

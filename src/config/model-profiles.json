@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "profiles": {
+    "fast": {
+      "codex": { "model": "gpt-6-luna", "effort": "high", "fallbacks": [] },
+      "claude": { "model": "haiku", "effort": "low", "fallbacks": [] }
+    },
+    "balanced": {
+      "codex": { "model": "gpt-6.1-sol", "effort": "medium", "fallbacks": [] },
+      "claude": { "model": "sonnet", "effort": "medium", "fallbacks": [] }
+    },
+    "deep": {
+      "codex": { "model": "gpt-6.1-sol", "effort": "high", "fallbacks": [] },
+      "claude": { "model": "opus", "effort": "high", "fallbacks": [] }
+    },
+    "visual": {
+      "codex": { "model": "gpt-6.1-terra", "effort": "medium", "fallbacks": [] },
+      "claude": { "model": "sonnet", "effort": "medium", "fallbacks": [] }
+    },
+    "expert": {
+      "codex": { "model": "gpt-6-astra", "effort": "medium", "fallbacks": [] },
+      "claude": { "model": "opus", "effort": "high", "fallbacks": [] }
+    }
+  },
+  "variants": {
+    "coordination": { "profile": "balanced", "codex": { "effort": "low" }, "claude": { "effort": "low" } },
+    "escalated": { "profile": "expert", "codex": { "effort": "high" }, "claude": { "effort": "high" } }
+  },
+  "routes": {
+    "ks-orchestrator": { "profile": "balanced", "variant": "coordination" },
+    "ks-help": { "profile": "fast" },
+    "ks-status": { "profile": "fast" },
+    "ks-setup": { "profile": "fast" },
+    "ks-ship": { "profile": "fast" },
+    "ks-chore": { "profile": "fast" },
+    "ks-test-prune": { "profile": "balanced" },
+    "ks-prd": { "profile": "balanced" },
+    "ks-stories": { "profile": "balanced" },
+    "ks-research": { "profile": "balanced" },
+    "ks-plan": { "profile": "balanced" },
+    "ks-flow": { "profile": "balanced" },
+    "ks-execute": { "profile": "balanced" },
+    "implementer": { "profile": "balanced" },
+    "ks-architect": { "profile": "deep" },
+    "ks-stories-review": { "profile": "deep" },
+    "stories-reviewer": { "profile": "deep" },
+    "ks-review": { "profile": "deep" },
+    "reviewer": { "profile": "deep" },
+    "ks-design": { "profile": "visual" },
+    "ks-design-system": { "profile": "visual" }
+  }
+}
